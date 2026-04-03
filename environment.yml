@@ -1,0 +1,20 @@
+# Conda environment for the four training/evaluation entry points in this repo.
+# This setup assumes NVIDIA GPU use because the skeleton scripts require CUDA.
+# If you only want to run the optical-flow scripts on CPU, replace
+# `pytorch-cuda=12.1` with `cpuonly` from the `pytorch` channel.
+
+name: pose-flow-models
+
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+
+dependencies:
+  - python=3.11
+  - numpy
+  - scikit-learn
+  - matplotlib
+  - pytorch>=2.4
+  - pytorch-cuda=12.1
+  - pip

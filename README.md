@@ -1,5 +1,11 @@
 # Skeleton and Optical-Flow Models
 
+## Project Links
+
+- [Dataset](https://drive.google.com/drive/folders/19Vhthsz0lhAQE3a4GubbJbb32AXvaoZk?usp=sharing)
+- [Paper (PDF)](https://di-marin.github.io/pole-arina/static/pdfs/pole-arina-paper.pdf)
+- [Website](https://di-marin.github.io/pole-arina/)
+
 This repository contains four standalone entry points:
 
 | Script | Modality | Prediction target |
@@ -69,6 +75,12 @@ You can also put the split file somewhere else and pass it with `--split-file /p
 - `data/annotations.csv` is used by the two frame-level scripts and must contain `filename`, `label`, `start_frame`, and `end_frame`.
 - Matching is done by clip id, so names such as `g1.mp4`, `g1_flow.npz`, and `g1_mediapipe.npz` are treated as the same sample.
 
+## Optical-Flow Normalization
+
+- By default, the optical-flow scripts normalize the two flow channels globally using the training split mean and standard deviation.
+- The stats are loaded from `--normalization-stats-file` if provided; otherwise they are read from or written to `flow_normalization_stats.json` inside the output directory.
+- If you evaluate a pretrained optical-flow model, use the same normalization stats file that was used during training for the closest match (we provide ours in the dataset).
+
 ## Split Handling
 
 - `--split-file` is optional.
@@ -116,6 +128,7 @@ python optical_flow_frame.py --help
 - All scripts can export prediction CSVs with `--save-prediction-csv`.
 - Video-level CSVs contain `file_name,predicted_label`.
 - Frame-level CSVs contain `file_name,frame_idx,predicted_label`.
+- The optical-flow scripts may also write `flow_normalization_stats.json`.
 - `optical_flow_frame.py` can additionally save `test_confusion_matrix.png`.
 
 ## Key Parameters
@@ -147,4 +160,5 @@ Optical flow:
 - `--cnn-feature-dim`, `--gru-hidden-size`
 - `--sample-take-frames`, `--sample-skip-frames`, `--max-frames`
 - `--aug-probability`, `--aug-noise-std`, `--aug-rotation-deg`, `--aug-temporal-warp`
+- `--disable-global-normalization`, `--normalization-stats-file`
 - `--device`, `--output-dir`, `--save-prediction-csv`

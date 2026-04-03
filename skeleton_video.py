@@ -754,10 +754,32 @@ def write_predictions_csv(csv_path: Path, rows: list[tuple[str, str]]) -> None:
         writer.writerows(rows)
 
 
+def remap_legacy_skeleton_state_dict(
+    state_dict: dict[str, torch.Tensor],
+) -> tuple[dict[str, torch.Tensor], bool]:
+    remapped = dict(state_dict)
+    remapped_any = False
+    if "fc.weight" in remapped and "classifier.weight" not in remapped:
+        remapped["classifier.weight"] = remapped.pop("fc.weight")
+        remapped_any = True
+    if "fc.bias" in remapped and "classifier.bias" not in remapped:
+        remapped["classifier.bias"] = remapped.pop("fc.bias")
+        remapped_any = True
+    return remapped, remapped_any
+
+
 def load_checkpoint_payload(checkpoint_path: Path, device: torch.device) -> dict[str, object]:
     checkpoint = torch.load(checkpoint_path, map_location=device)
     if not isinstance(checkpoint, dict) or "model_state_dict" not in checkpoint:
         raise ValueError(f"Unsupported checkpoint format in {checkpoint_path}")
+    state_dict = checkpoint.get("model_state_dict")
+    if not isinstance(state_dict, dict):
+        raise ValueError(f"Invalid model_state_dict in {checkpoint_path}")
+
+    remapped_state_dict, remapped_any = remap_legacy_skeleton_state_dict(state_dict)
+    checkpoint = dict(checkpoint)
+    checkpoint["model_state_dict"] = remapped_state_dict
+    checkpoint["_legacy_state_dict_remapped"] = remapped_any
     return checkpoint
 
 
@@ -775,7 +797,7 @@ def main() -> None:
         action="store_true",
         help="When --split-file is set, regenerate that split file even if it already exists.",
     )
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=618650)
     parser.add_argument("--test-size", type=float, default=0.15)
     parser.add_argument("--val-size", type=float, default=0.15)
     parser.add_argument("--batch-size", type=int, default=32)
@@ -874,6 +896,8 @@ def main() -> None:
         if not eval_checkpoint_path.exists():
             raise FileNotFoundError(f"Checkpoint file not found: {args.load_model_path}")
         checkpoint_payload = load_checkpoint_payload(eval_checkpoint_path, device=device)
+        if checkpoint_payload.get("_legacy_state_dict_remapped"):
+            print("[DEBUG] Remapped legacy skeleton checkpoint keys from fc.* to classifier.*")
 
     print(f"[DEBUG] Using dataset directory: {dataset_dir}")
     print(f"[DEBUG] Using output directory: {output_dir}")

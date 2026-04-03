@@ -827,7 +827,29 @@ def load_checkpoint_payload(checkpoint_path: Path, device: torch.device) -> dict
     checkpoint = torch.load(checkpoint_path, map_location=device)
     if not isinstance(checkpoint, dict) or "model_state_dict" not in checkpoint:
         raise ValueError(f"Unsupported checkpoint format in {checkpoint_path}")
+    state_dict = checkpoint.get("model_state_dict")
+    if not isinstance(state_dict, dict):
+        raise ValueError(f"Invalid model_state_dict in {checkpoint_path}")
+
+    remapped_state_dict, remapped_any = remap_legacy_skeleton_state_dict(state_dict)
+    checkpoint = dict(checkpoint)
+    checkpoint["model_state_dict"] = remapped_state_dict
+    checkpoint["_legacy_state_dict_remapped"] = remapped_any
     return checkpoint
+
+
+def remap_legacy_skeleton_state_dict(
+    state_dict: dict[str, torch.Tensor],
+) -> tuple[dict[str, torch.Tensor], bool]:
+    remapped = dict(state_dict)
+    remapped_any = False
+    if "fc.weight" in remapped and "classifier.weight" not in remapped:
+        remapped["classifier.weight"] = remapped.pop("fc.weight")
+        remapped_any = True
+    if "fc.bias" in remapped and "classifier.bias" not in remapped:
+        remapped["classifier.bias"] = remapped.pop("fc.bias")
+        remapped_any = True
+    return remapped, remapped_any
 
 
 def main() -> None:
@@ -959,6 +981,8 @@ def main() -> None:
         if not eval_checkpoint_path.exists():
             raise FileNotFoundError(f"Checkpoint file not found: {args.load_model_path}")
         checkpoint_payload = load_checkpoint_payload(eval_checkpoint_path, device=device)
+        if checkpoint_payload.get("_legacy_state_dict_remapped"):
+            print("[DEBUG] Remapped legacy skeleton checkpoint keys from fc.* to classifier.*")
     annotations_csv = resolve_path_from_script(args.annotations_csv)
     if not annotations_csv.exists():
         raise FileNotFoundError(f"Annotations CSV not found: {args.annotations_csv}")

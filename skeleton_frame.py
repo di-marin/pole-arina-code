@@ -98,6 +98,13 @@ def resolve_path_from_script(path_str: str) -> Path:
     return path
 
 
+def resolve_output_dir(path_str: str) -> Path:
+    path = Path(path_str)
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parent / path
+    return path.resolve()
+
+
 def infer_split_label_from_clip_id(clip_id: str) -> str:
     match = re.match(r"([a-zA-Z]+)", clip_id.lower())
     if match is None:
@@ -904,6 +911,12 @@ def main() -> None:
         default=None,
         help="Optional checkpoint path. When set, the script skips training and evaluates the loaded model.",
     )
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        default="results/skeleton/frame",
+        help="Directory where best_model.pt, metrics.json, and history.json are written.",
+    )
     args = parser.parse_args()
 
     if args.missing_conf_thr < 0.0:
@@ -939,6 +952,8 @@ def main() -> None:
         raise FileNotFoundError(f"Dataset directory not found: {args.dataset_dir}")
     split_file = resolve_path_from_script(args.split_file) if args.split_file else None
     eval_checkpoint_path = resolve_path_from_script(args.load_model_path) if args.load_model_path else None
+    output_dir = resolve_output_dir(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_payload = None
     if eval_checkpoint_path is not None:
         if not eval_checkpoint_path.exists():
@@ -949,6 +964,7 @@ def main() -> None:
         raise FileNotFoundError(f"Annotations CSV not found: {args.annotations_csv}")
 
     print(f"[DEBUG] Using dataset directory: {dataset_dir}")
+    print(f"[DEBUG] Using output directory: {output_dir}")
     if split_file is not None:
         print(f"[DEBUG] Using shared split file: {split_file}")
     else:
@@ -1163,12 +1179,8 @@ def main() -> None:
         bidirectional=bidirectional,
     ).to(device)
 
-    output_dir = Path(__file__).resolve().parent
-    results_dir = output_dir / "model_results"
-    results_dir.mkdir(parents=True, exist_ok=True)
-
     criterion = nn.CrossEntropyLoss(ignore_index=-100)
-    best_ckpt_path = results_dir / f"best_{model_name}_seed_{args.seed}.pt"
+    best_ckpt_path = output_dir / "best_model.pt"
     if checkpoint_payload is not None:
         print(f"[DEBUG] Evaluation-only mode. Loading checkpoint: {eval_checkpoint_path}")
         model.load_state_dict(checkpoint_payload["model_state_dict"])
@@ -1250,33 +1262,6 @@ def main() -> None:
     )
     print(f"[DEBUG] Test metrics summary -> frame_acc: {test_frame_acc:.2f}%")
 
-    results_path = results_dir / f"results_{model_name}_epochs_{completed_epochs}_seed_{args.seed}.json"
-    results_payload = {
-        "title": f"Frame Evaluation Results ({model_name}, epochs={completed_epochs}, seed={args.seed})",
-        "seed": int(args.seed),
-        "model": model_name,
-        "epochs": int(completed_epochs),
-        "training_target_epochs": int(args.epochs),
-        "selected_epoch_for_test": selected_epoch,
-        "best_validation_loss": serialized_best_val_loss,
-        "best_validation_frame_accuracy": best_val_acc,
-        "best_model_checkpoint": str(best_ckpt_path),
-        "evaluation_checkpoint_path": str(best_ckpt_path),
-        "evaluation_only": checkpoint_payload is not None,
-        "final_validation_frame_accuracy": final_val_acc,
-        "test_frame_accuracy": float(test_frame_acc),
-        "class_names": label_names,
-        "per_class_metrics": report_dict,
-        "confusion_matrix": {
-            "title": f"Frame Confusion Matrix ({model_name}, epochs={completed_epochs}, seed={args.seed})",
-            "labels": label_names,
-            "values": cm.tolist(),
-        },
-    }
-    with results_path.open("w", encoding="utf-8") as handle:
-        json.dump(results_payload, handle, indent=2)
-    print(f"[DEBUG] Saved run results: {results_path}")
-
     per_class_metrics = {
         label_name: {
             "precision": float(report_dict.get(label_name, {}).get("precision", 0.0)),
@@ -1286,14 +1271,34 @@ def main() -> None:
         }
         for label_name in label_names
     }
+    history_payload = [
+        {
+            "epoch": epoch_index + 1,
+            "train_loss": float(train_losses[epoch_index]),
+            "train_accuracy": float(train_accs[epoch_index]),
+            "val_loss": float(val_losses[epoch_index]) if epoch_index < len(val_losses) else None,
+            "val_accuracy": float(val_accs[epoch_index]) if epoch_index < len(val_accs) else None,
+        }
+        for epoch_index in range(len(train_losses))
+    ]
     metrics_payload = {
-        "model": model_name,
+        "modality": "skeleton",
+        "task_level": "frame",
+        "model_name": model_name,
         "seed": int(args.seed),
-        "epochs": int(completed_epochs),
+        "epochs_requested": int(args.epochs),
+        "epochs_completed": int(completed_epochs),
         "selected_epoch_for_test": selected_epoch,
-        "best_model_checkpoint": str(best_ckpt_path),
+        "best_model_path": str(best_ckpt_path),
         "evaluation_checkpoint_path": str(best_ckpt_path),
         "evaluation_only": checkpoint_payload is not None,
+        "best_val_loss": serialized_best_val_loss,
+        "best_val_accuracy": best_val_acc,
+        "final_val_accuracy": final_val_acc,
+        "test_accuracy": float(test_frame_acc),
+        "best_validation_loss": serialized_best_val_loss,
+        "best_validation_frame_accuracy": best_val_acc,
+        "final_validation_frame_accuracy": final_val_acc,
         "test_frame_accuracy": float(test_frame_acc),
         "macro_precision": float(report_dict.get("macro avg", {}).get("precision", 0.0)),
         "macro_recall": float(report_dict.get("macro avg", {}).get("recall", 0.0)),
@@ -1301,14 +1306,20 @@ def main() -> None:
         "weighted_precision": float(report_dict.get("weighted avg", {}).get("precision", 0.0)),
         "weighted_recall": float(report_dict.get("weighted avg", {}).get("recall", 0.0)),
         "weighted_f1_score": float(report_dict.get("weighted avg", {}).get("f1-score", 0.0)),
+        "class_names": label_names,
+        "label_mapping": label_mapping,
         "per_class_metrics": per_class_metrics,
         "confusion_matrix_labels": label_names,
         "confusion_matrix": cm.tolist(),
     }
-    metrics_path = results_dir / "metrics.json"
+    metrics_path = output_dir / "metrics.json"
+    history_path = output_dir / "history.json"
     with metrics_path.open("w", encoding="utf-8") as handle:
         json.dump(metrics_payload, handle, indent=2)
+    with history_path.open("w", encoding="utf-8") as handle:
+        json.dump(history_payload, handle, indent=2)
     print(f"[DEBUG] Saved metrics JSON: {metrics_path}")
+    print(f"[DEBUG] Saved history JSON: {history_path}")
 
     if not args.no_plots:
         plot_training_metrics(train_losses, train_accs, val_losses, val_accs)

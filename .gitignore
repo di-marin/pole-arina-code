@@ -2,3 +2,4 @@ data/
 *.json
 __pycache__/
 model_results/
+results/

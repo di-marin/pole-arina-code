@@ -1265,7 +1265,7 @@ def parse_args() -> argparse.Namespace:
 	parser.add_argument(
 		"--output-dir",
 		type=Path,
-		default=Path(__file__).resolve().parent / "training_runs" / "optical_flow_frame",
+		default=Path(__file__).resolve().parent / "results" / "optical_flow" / "frame",
 		help="Directory where model checkpoints and metrics are written.",
 	)
 	parser.add_argument(
@@ -1672,8 +1672,10 @@ def main() -> None:
 				{
 					"epoch": float(epoch),
 					"train_loss": train_loss,
+					"train_accuracy": train_acc,
 					"train_frame_acc": train_acc,
 					"val_loss": val_loss,
+					"val_accuracy": val_acc,
 					"val_frame_acc": val_acc,
 					"lr": current_lr,
 				}
@@ -1779,7 +1781,13 @@ def main() -> None:
 		print(f"[RESULT] Test frame predictions: {test_csv_path}")
 
 	results = {
+		"modality": "optical_flow",
+		"task_level": "frame",
+		"model_name": "optical_flow_frame",
+		"epochs_requested": int(args.epochs),
+		"epochs_completed": int(last_epoch_ran),
 		"test_loss": test_metrics["test_loss"],
+		"test_accuracy": test_metrics["overall_accuracy"],
 		"test_overall_accuracy": test_metrics["overall_accuracy"],
 		"test_frame_acc": test_metrics["overall_accuracy"],
 		"test_macro_precision": test_metrics["macro_precision"],
@@ -1792,8 +1800,10 @@ def main() -> None:
 		"test_per_class_metrics": test_metrics["per_class_metrics"],
 		"per_class_metrics": test_metrics["per_class_metrics"],
 		"best_val_loss": best_val_loss,
+		"best_val_accuracy": best_val_acc,
 		"best_val_frame_acc": best_val_acc,
 		"stopped_epoch": last_epoch_ran,
+		"best_model_path": str(best_model_path),
 		"evaluation_checkpoint_path": str(best_model_path),
 		"evaluation_only": eval_checkpoint_path is not None,
 		"patience": args.patience,
